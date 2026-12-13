@@ -1,0 +1,5 @@
+# Compiled binary
+egress-meter
+
+# Auto-generated from local kernel BTF (regenerate with: bpftool btf dump file /sys/kernel/btf/vmlinux format c > bpf/vmlinux.h)
+bpf/vmlinux.h
