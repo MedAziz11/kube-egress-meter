@@ -6,7 +6,17 @@ import (
 	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/link"
 	"github.com/cilium/ebpf/rlimit"
+	"net"
+	"encoding/binary"
 )
+
+// intToIP unpacks the raw 4-byte IPv4 address (stored in network byte order by Linux)
+// into a human-readable net.IP like "1.1.1.1".
+func intToIP(ip uint32) net.IP {
+    b := make([]byte, 4)
+    binary.LittleEndian.PutUint32(b, ip)
+    return net.IP(b)
+}
 
 func main() {
 	// 1. Lift the old 64KB pinned-RAM quota (for kernels < 5.11).
@@ -38,15 +48,24 @@ func main() {
 
 	fmt.Println("Counting egress bytes... Press Ctrl+C to exit.")
 
-	// 4. Control-plane poller: read the aggregated counter from kernel space
-	//    every 2s (instead of streaming every packet to userspace).
+	// 4. Control-plane poller: every 2s, walk all rows in our in-kernel LRU_PERCPU_HASH map
+	//    instead of streaming every single packet to userspace.
 	for range time.Tick(2 * time.Second) {
-		var total uint64
-		// Read slot 0 from our BPF map into `total` (&total = pointer so Go can fill it).
-		if err := objs.EgressBytes.Lookup(uint32(0), &total); err != nil {
-			log.Printf("lookup failed: %v", err)
-			continue
+		var key egressFlowKey
+		// One slice element per CPU core (each core's private "notebook" from the PERCPU map).
+		var perCPU []egressFlowValue
+		iter := objs.EgressBytes.Iterate()
+
+		for iter.Next(&key, &perCPU) {
+			var totalBytes uint64
+			var totalPackets uint64
+			// Sum all CPU notebooks together into one clean total for this (cgroup, dst_ip) flow.
+			for _, v := range perCPU {
+				totalBytes += v.Bytes
+				totalPackets += v.Packets
+			}
+			readableIp := intToIP(key.DstIp)
+			fmt.Printf("cgroup=%d  dst=%s  bytes=%d  packets=%d\n", key.CgroupId, readableIp, totalBytes, totalPackets)
 		}
-		fmt.Printf("Egress bytes: %d\n", total)
 	}
 }

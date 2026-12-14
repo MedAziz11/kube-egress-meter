@@ -23,4 +23,14 @@ Quick, sticky mental models captured along the way so nothing is ever forgotten.
 
 ## Linux Networking Primitives
 - **`skb` (Socket Buffer / `struct __sk_buff`):** Linux's shipping box for a single network packet (holds raw IP/TCP/UDP bytes + metadata like `skb->len` and `skb->family`).
-- **`cgroups` (from Docker/K8s):** Every container is a folder under `/sys/fs/cgroup/...` with a unique numeric **`cgroup_id`**. Attaching to `/sys/fs/cgroup` watches every child container automatically.
+- **`cgroups` (from Docker/K8s):** Every process on Linux—not just containers (`systemd` services, SSH shells, AND K8s pods)—lives inside a folder under `/sys/fs/cgroup/...`.
+  - Attaching to the root `/sys/fs/cgroup` automatically inherits down to **all child cgroups**.
+  - **`cgroup_id` is literally the folder's inode number!** You can verify any `cgroup_id` live with `find /sys/fs/cgroup -inum <id>`.
+- **Network Byte Order (`intToIP`):** The Linux kernel gives us IPv4 `iph.daddr` as 4 raw bytes packed inside a `uint32`; Go unpacks those 4 bytes into `"1.1.1.1"` with `binary.LittleEndian.PutUint32`.
+
+## Beyond Networking: The 4 Pillars of eBPF
+Every eBPF tool uses the same `tiny C hook -> BPF Map -> Go brain` pattern across 4 major areas:
+1. **Networking (`cgroup_skb`, `XDP`, `TC`):** Metering, firewalls, load balancing, DDoS drops *(Cilium, Calico eBPF, `kube-egress-meter`)*.
+2. **Runtime Security (`tracepoints`, `LSM`):** Catch/block container shells, `/etc/shadow` reads, K8s token theft *(Tetragon, Falco)*.
+3. **Zero-Code App Observability (`uprobes`):** Hook inside running apps (OpenSSL, HTTP, Postgres) with zero code changes *(Grafana Beyla / OBI, Pixie)*.
+4. **CPU / Disk / Scheduling (`perf_event`, `kprobes`, `sched_ext`):** `<1%` CPU flame graphs *(Pyroscope, Parca)* and custom schedulers.
