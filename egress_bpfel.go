@@ -8,9 +8,23 @@ import (
 	_ "embed"
 	"fmt"
 	"io"
+	"structs"
 
 	"github.com/cilium/ebpf"
 )
+
+type egressFlowKey struct {
+	_        structs.HostLayout
+	CgroupId uint64
+	DstIp    uint32
+	Pad      uint32
+}
+
+type egressFlowValue struct {
+	_       structs.HostLayout
+	Bytes   uint64
+	Packets uint64
+}
 
 // Names of all BPF objects in the ELF.
 //
