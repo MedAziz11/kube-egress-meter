@@ -54,6 +54,7 @@ func main() {
 		var key egressFlowKey
 		// One slice element per CPU core (each core's private "notebook" from the PERCPU map).
 		var perCPU []egressFlowValue
+		cgroupMap := buildCgroupMap("/sys/fs/cgroup")
 		iter := objs.EgressBytes.Iterate()
 
 		for iter.Next(&key, &perCPU) {
@@ -65,7 +66,12 @@ func main() {
 				totalPackets += v.Packets
 			}
 			readableIp := intToIP(key.DstIp)
-			fmt.Printf("cgroup=%d  dst=%s  bytes=%d  packets=%d\n", key.CgroupId, readableIp, totalBytes, totalPackets)
+			name := cgroupMap[key.CgroupId]
+			if name == "" {
+				name = "unknown"
+			}
+
+			fmt.Printf("cgroup=%s  dst=%s  bytes=%d  packets=%d\n", name, readableIp, totalBytes, totalPackets)
 		}
 	}
 }
