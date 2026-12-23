@@ -5,7 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"log"
-	"net"
+	"net/netip"
 	"os"
 	"os/signal"
 	"syscall"
@@ -17,11 +17,11 @@ import (
 )
 
 // intToIP unpacks the raw 4-byte IPv4 address (stored in network byte order by Linux)
-// into a human-readable net.IP like "1.1.1.1".
-func intToIP(ip uint32) net.IP {
-	b := make([]byte, 4)
-	binary.LittleEndian.PutUint32(b, ip)
-	return net.IP(b)
+// into a zero-allocation netip.Addr like "1.1.1.1".
+func intToIP(ip uint32) netip.Addr {
+	var b [4]byte
+	binary.LittleEndian.PutUint32(b[:], ip)
+	return netip.AddrFrom4(b)
 }
 
 func main() {
@@ -79,9 +79,11 @@ func main() {
 			var perCPU []egressFlowValue
 			iter := objs.EgressBytes.Iterate()
 
+			fmt.Println("--------------------------------------------------------------------------------------------------------")
+			fmt.Printf("%-16s %-26s %-26s %-18s %10s\n", "CLASS", "SOURCE", "DESTINATION", "ZONES", "BYTES")
+
 			for iter.Next(&key, &perCPU) {
 				var totalBytes uint64
-				var totalPackets uint64
 
 				path, ok := cgroupMap[key.CgroupId]
 				if !ok && !refreshed {
@@ -104,15 +106,21 @@ func main() {
 				// Sum all CPU notebooks together into one clean total for this (cgroup, dst_ip) flow.
 				for _, v := range perCPU {
 					totalBytes += v.Bytes
-					totalPackets += v.Packets
 				}
-				readableIp := intToIP(key.DstIp)
-				dstPod, ok := k8sCache.LookupByIP(readableIp.String())
-				dstZone := dstPod.Zone
-				if !ok {
-					dstZone = "external"
+
+				dstIP := intToIP(key.DstIp)
+				dstPod, isPod := k8sCache.LookupByIP(dstIP.String())
+				flow := classifyFlow(srcPod, dstIP, dstPod, isPod)
+				if flow.Skip {
+					continue
 				}
-				fmt.Printf("src=%s  dst=%s  bytes=%d  packets=%d srczone=%s -> %s\n", srcPod.Name, dstPod.Name, totalBytes, totalPackets, srcPod.Zone, dstZone)
+
+				srcLabel := srcPod.Namespace + "/" + srcPod.Name
+				zones := flow.SrcZone + " -> " + flow.DstZone
+				fmt.Printf("%-16s %-26s %-26s %-18s %10d\n", flow.TrafficClass, srcLabel, flow.DstName, zones, totalBytes)
+			}
+			if err := iter.Err(); err != nil {
+				log.Printf("map iteration error: %v", err)
 			}
 		}
 	}
